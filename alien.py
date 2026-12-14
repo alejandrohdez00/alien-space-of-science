@@ -22,6 +22,11 @@ COMMANDS: dict[str, tuple[str, str, str]] = {
         "main",
         "Reassign noise atoms to reach a target cluster coverage.",
     ),
+    "project": (
+        "atomization.project",
+        "main",
+        "Project atoms from later papers onto a frozen atom vocabulary.",
+    ),
     "make-datasets": (
         "generation.make_datasets",
         "main",
@@ -46,6 +51,11 @@ COMMANDS: dict[str, tuple[str, str, str]] = {
         "generation.sample",
         "main",
         "Sample high-coherence, low-availability atom sets.",
+    ),
+    "temporal": (
+        "generation.temporal",
+        "main",
+        "Test whether frozen pre-cutoff scores recover later atom sets.",
     ),
     "reconstruct": (
         "generation.reconstruct_cli",

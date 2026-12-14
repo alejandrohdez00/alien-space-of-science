@@ -29,7 +29,7 @@ Download the camera-ready bundles from the public [model repository](https://hug
 ```bash
 MODEL_REPO="alejandrohdez/alien-models"
 DATA_REPO="alejandrohdez/alien-data"
-hf download "$MODEL_REPO" --include "*_model/*" --local-dir models
+hf download "$MODEL_REPO" --include "*_model/*" --exclude "temporal_*" --local-dir models
 hf download "$DATA_REPO" papers.tar.gz data.tar.gz --repo-type dataset --local-dir downloads
 tar -xzf downloads/papers.tar.gz
 tar -xzf downloads/data.tar.gz
@@ -112,6 +112,25 @@ python alien.py sample \
   --availability-model models/availability_model_retrained \
   --top-k 20 --output-dir results/retrained
 ```
+
+## 6. Temporal validation
+
+The paper's temporal test uses a separate, fully frozen setup: a 191-atom vocabulary clustered from papers published through 2024, coherence and availability models trained only on those papers, and atoms from 2025 papers projected onto the frozen vocabulary without changing it. Download it alongside the main artifacts:
+
+```bash
+hf download "$MODEL_REPO" --include "temporal_*/*" --local-dir models
+hf download "$DATA_REPO" temporal.tar.gz --repo-type dataset --local-dir downloads
+tar -xzf downloads/temporal.tar.gz
+python alien.py temporal --device cuda
+```
+
+This scores all 1,143,135 triplets, ranks them for β = 0, 0.1, …, 1, and counts exact matches with the 2,424 three-atom sets of 2025 papers in the top 1,000 and 10,000. Hits are reported for all targets, recurring and exact-new targets, strictly novel targets (atoms never combined before 2025), and the least available third of all and of exact-new targets. Scoring takes under 10 minutes on one A100 and reproduces the paper's scores. CPU scoring is much slower, and its availability scores differ slightly from CUDA, which can move a few hits. To reproduce the tables exactly on a CPU in seconds, reuse the paper's scores:
+
+```bash
+python alien.py temporal --scores data/temporal/candidate_scores.npz
+```
+
+Results, the labelled targets, and the scores are written to `results/temporal/`. [ADVANCED.md](ADVANCED.md#rebuild-the-frozen-2024-vocabulary) shows how to rebuild the frozen vocabulary and models.
 
 ## Atomization and rebuilding data
 

@@ -84,9 +84,10 @@ def build_clusters_json(
         min_samples=orig_params.get("min_samples", 0),
     )
 
-    # Build atom assignments
+    # Build atom assignments; base_cluster keeps the original HDBSCAN label.
     atom_assignments = [
-        {"text": a["text"], "paper_id": a["paper_id"], "cluster": int(labels[i])}
+        {**{k: a[k] for k in ("text", "paper_id", "venue_year") if k in a},
+         "cluster": int(labels[i]), "base_cluster": int(a["cluster"])}
         for i, a in enumerate(atoms)
     ]
 
@@ -136,6 +137,9 @@ def main():
         updated = labels.copy()
         updated[noise_indices[selected]] = best_clusters[selected]
         result = build_clusters_json(atoms, updated, embeddings, original)
+        # The lowest accepted similarity is the threshold `project` reuses.
+        min_similarity = float(best_similarities[selected].min()) if take else None
+        result['summary']['noise_reassignment'] = dict(coverage=coverage, min_similarity=min_similarity)
         target = args.output_dir / f'{args.clusters.stem}_{coverage:.2f}.json'
         target.write_text(json.dumps(result, indent=2))
         np.save(args.output_dir / f'labels_{coverage:.2f}.npy', updated)

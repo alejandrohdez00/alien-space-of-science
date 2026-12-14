@@ -10,6 +10,7 @@ Download and extract archives from the repository root. Download instructions ar
 | `contrastive_availability_{train,val}.jsonl.gz` | Standalone compressed JSONL | Optional exchange-format versions of the availability examples |
 | `availability_metadata.json`, `availability_token_mapping.json` | Standalone JSON | Companion metadata/mapping for the JSONL downloads |
 | `research-assets.tar.gz` | `research_assets/fixed_proposals/{alien,random,claude,gemini}/` | Fixed atom combinations and proposal texts |
+| `temporal.tar.gz` | `data/temporal/` | Frozen pre-2025 vocabulary, its training data, 2025 targets and the paper's candidate scores for the temporal test |
 
 Hugging Face model files go in:
 
@@ -23,6 +24,8 @@ models/availability_model/
   author_embeddings.pt
   author_id_to_index.json
 ```
+
+The temporal test uses `models/temporal_coherence_model/` and `models/temporal_availability_model/`, with the same files as above.
 
 The inference files total approximately 358 MB. The availability model includes a 39,791 × 512 author bank. Keep each checkpoint with its token mapping and the availability author bank.
 
@@ -40,6 +43,21 @@ tar -xzf downloads/research-assets.tar.gz
 ```
 
 Each method folder contains Markdown proposal texts and a `combinations.json` index linking `cluster_ids` to `proposal_file`: Alien (299), Random (300), Claude Opus 4.7 (300), and Gemini 3.1 Pro (300).
+
+## Temporal validation data
+
+The temporal setup is separate from the main one: its atom IDs do not correspond to the main vocabulary. Clustering the 41,321 atoms of the 8,148 papers published through 2024 gave 191 atoms; noise reassignment to 80% coverage set the projection threshold τ = 0.808. Of the 40,934 atoms from 2025 papers, 73.6% reach τ and join their nearest frozen atom. The 191 atoms keep placeholder names because the test does not need them.
+
+`data/temporal/` contains:
+
+- `clusters_2024.json`: every atom with its `venue_year`, frozen `cluster`, and original HDBSCAN `base_cluster`; 2025 atoms also record their projection similarity.
+- `centroids.npy`: the 191 × 1024 BGE centroids of the original pre-2025 cluster members, in atom-ID order.
+- `projection.json`: the projection rule, threshold, coverage, and a SHA-256 fingerprint of the ordered 2025 atoms.
+- `coherence_2024/`: coherence training data from papers through 2024, in the format above.
+- `targets_2025.json`: the 2,424 distinct three-atom sets of the 2,628 papers from 2025 with exactly three atoms, with their paper IDs and labels: 299 recurring, 2,125 exact-new, of which 1,411 are strictly novel.
+- `candidate_scores.npz`: the paper's `coherence` and `unavailability` scores for all 1,143,135 triplets in `itertools.combinations` order.
+
+The temporal availability model was trained on 17,925,154 examples from the 23,521 authors with at least two pre-2025 atoms; its bank holds 20,330 authors. Its training data are not distributed; `make-availability` rebuilds them from `clusters_0.80.json` as shown in [ADVANCED.md](ADVANCED.md#rebuild-the-frozen-2024-vocabulary).
 
 ## Formats
 

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -33,13 +34,31 @@ EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
 MAX_RETRIES = 5
 
 
-def load_all_atoms(papers_dir: str = "papers") -> List[Dict[str, Any]]:
-    """Load all refined atoms from the papers directory."""
+def paper_years(db_path: str) -> Dict[str, int | None]:
+    """Map paper IDs, including their folder-safe spelling, to venue years."""
+    with sqlite3.connect(f"file:{Path(db_path).resolve()}?mode=ro", uri=True) as conn:
+        rows = conn.execute("SELECT paper_id, venue_year FROM papers").fetchall()
+    years = {}
+    for paper_id, year in rows:
+        years[paper_id] = years[paper_id.replace("/", "__")] = year
+    return years
+
+
+def load_all_atoms(
+    papers_dir: str = "papers",
+    db_path: str | None = None,
+    max_venue_year: int | None = None,
+) -> List[Dict[str, Any]]:
+    """Load refined atoms, optionally only from papers up to a venue year."""
     atoms = []
     papers_path = Path(papers_dir)
+    years = paper_years(db_path) if max_venue_year is not None else {}
 
     for paper_dir in papers_path.iterdir():
         if not paper_dir.is_dir():
+            continue
+        year = years.get(paper_dir.name)
+        if year is not None and year > max_venue_year:
             continue
 
         refined_path = paper_dir / "refined_ideas.json"
@@ -58,6 +77,8 @@ def load_all_atoms(papers_dir: str = "papers") -> List[Dict[str, Any]]:
                     "quality": rating.get("quality"),
                     "original": rating.get("idea")
                 })
+                if max_venue_year is not None:
+                    atoms[-1]["venue_year"] = year
 
     return atoms
 
@@ -434,11 +455,14 @@ async def cluster_and_name(
     cluster_selection_method: str = "eom",
     resolution: float = 1.0,
     k_neighbors: int = 30,
+    db_path: str | None = None,
+    max_venue_year: int | None = None,
+    skip_naming: bool = False,
 ) -> Dict[str, Any]:
     """Load atoms, cluster them, name clusters, and compute diagnostics."""
 
     print("Loading atoms...")
-    atoms = load_all_atoms(papers_dir)
+    atoms = load_all_atoms(papers_dir, db_path, max_venue_year)
     n_papers_total = len(set(a["paper_id"] for a in atoms))
     print(f"Loaded {len(atoms)} atoms from {n_papers_total} papers")
 
@@ -556,21 +580,27 @@ async def cluster_and_name(
         cluster_ids_to_name = [
             str(cid) for cid in sorted(unique_labels) if cid != -1
         ]
-        print(
-            f"Naming {len(cluster_ids_to_name)} clusters in parallel "
-            f"(max {max_concurrent_naming} concurrent)..."
-        )
+        if skip_naming:
+            cluster_info = {
+                cid: {"name": f"Cluster {cid}", "description": "", "confidence": "unknown", "sample_atoms": []}
+                for cid in cluster_ids_to_name
+            }
+        else:
+            print(
+                f"Naming {len(cluster_ids_to_name)} clusters in parallel "
+                f"(max {max_concurrent_naming} concurrent)..."
+            )
 
-        cluster_info = await name_clusters_batch(
-            cluster_ids_to_name,
-            atoms,
-            labels,
-            embeddings,
-            samples_per_cluster,
-            max_concurrent_naming,
-        )
+            cluster_info = await name_clusters_batch(
+                cluster_ids_to_name,
+                atoms,
+                labels,
+                embeddings,
+                samples_per_cluster,
+                max_concurrent_naming,
+            )
 
-    elif nameless_clusters:
+    elif nameless_clusters and not skip_naming:
         print(f"Re-naming {len(nameless_clusters)} failed clusters...")
         renamed_info = await name_clusters_batch(
             nameless_clusters,
@@ -620,7 +650,8 @@ async def cluster_and_name(
         "summary": global_stats,
         "clusters": cluster_info,
         "atom_assignments": [
-            {"text": a["text"], "paper_id": a["paper_id"], "cluster": int(l)}
+            {"text": a["text"], "paper_id": a["paper_id"], "cluster": int(l),
+             **({"venue_year": a["venue_year"]} if "venue_year" in a else {})}
             for a, l in zip(atoms, labels)
         ],
     }
@@ -698,6 +729,12 @@ def run_clustering():
                         help="Resolution for Leiden method (default: 1.0)")
     parser.add_argument("--k-neighbors", type=int, default=30,
                         help="Number of neighbors for Leiden k-NN graph (default: 30)")
+    parser.add_argument("--max-venue-year", type=int, default=None,
+                        help="Cluster only papers published up to this year (needs --db)")
+    parser.add_argument("--db", type=str, default="data/llm-papers.db",
+                        help="SQLite metadata with venue years (default: data/llm-papers.db)")
+    parser.add_argument("--skip-naming", action="store_true",
+                        help="Keep placeholder cluster names instead of calling the LLM")
 
     args = parser.parse_args()
 
@@ -722,6 +759,9 @@ def run_clustering():
         cluster_selection_method=args.cluster_selection_method,
         resolution=args.resolution,
         k_neighbors=args.k_neighbors,
+        db_path=args.db,
+        max_venue_year=args.max_venue_year,
+        skip_naming=args.skip_naming,
     ))
 
 
